@@ -1,0 +1,1 @@
+# MAXWORLD DOWNLOADER ProGuard rules.
