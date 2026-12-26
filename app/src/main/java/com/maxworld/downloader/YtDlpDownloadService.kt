@@ -154,15 +154,15 @@ class YtDlpDownloadService : Service() {
             if (separator <= 0) return@mapNotNull null
             val name = part.substring(0, separator).trim()
             val value = part.substring(separator + 1).trim()
-            if (name.isBlank() || value.any { it == '\\t' || it == '\\r' || it == '\\n' }) {
+            if (name.isBlank() || value.any { it == '\t' || it == '\r' || it == '\n' }) {
                 null
             } else {
-                "$host\\tFALSE\\t/\\t$secure\\t0\\t$name\\t$value"
+                "$host\tFALSE\t/\t$secure\t0\t$name\t$value"
             }
         }
         if (rows.isEmpty()) return null
         val file = File(directory, "cookies.txt")
-        file.writeText("# Netscape HTTP Cookie File\\n" + rows.joinToString("\\n", postfix = "\\n"))
+        file.writeText("# Netscape HTTP Cookie File\n" + rows.joinToString("\n", postfix = "\n"))
         return file
     }
 
