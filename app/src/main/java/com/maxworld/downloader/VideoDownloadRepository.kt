@@ -48,7 +48,7 @@ object VideoDownloadRepository {
             buildList {
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
-                    val oldStatus = obj.optString("status", FAILED)
+                    val oldStatus = obj.optString("status", VideoDownloadItem.FAILED)
                     val interrupted = oldStatus == VideoDownloadItem.QUEUED || oldStatus == VideoDownloadItem.DOWNLOADING
                     add(VideoDownloadItem(
                         id = obj.optString("id"),
@@ -71,7 +71,7 @@ object VideoDownloadRepository {
 
     fun create(context: Context, id: String): VideoDownloadItem {
         initialize(context)
-        val item = VideoDownloadItem(id, "در حال بررسی لینک و استخراج ویدیو…", QUEUED, 0, 0L, null, null, null, null, System.currentTimeMillis())
+        val item = VideoDownloadItem(id, "در حال بررسی لینک و استخراج ویدیو…", VideoDownloadItem.QUEUED, 0, 0L, null, null, null, null, System.currentTimeMillis())
         synchronized(lock) {
             mutableItems.value = (listOf(item) + mutableItems.value).take(100)
             persistLocked()
