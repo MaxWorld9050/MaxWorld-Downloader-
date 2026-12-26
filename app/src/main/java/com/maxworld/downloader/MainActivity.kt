@@ -85,6 +85,7 @@ private fun DownloaderApp() {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var url by rememberSaveable { mutableStateOf("") }
     var downloads by remember { mutableStateOf(emptyList<DownloadEntry>()) }
+    val videoDownloads by VideoDownloadRepository.items.collectAsState()
     var release by remember { mutableStateOf<ReleaseInfo?>(null) }
     var checking by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
@@ -122,6 +123,22 @@ private fun DownloaderApp() {
         }
     }
 
+    fun enqueueVideoDownload(
+        sourceUrl: String,
+        userAgent: String? = null,
+        cookie: String? = null,
+        referer: String? = null
+    ) {
+        runCatching {
+            YtDlpDownloadService.enqueue(context, sourceUrl, userAgent, cookie, referer)
+        }.onSuccess {
+            selectedTab = 2
+            scope.launch { snackbar.showSnackbar("لینک برای استخراج و دانلود ویدیو ثبت شد") }
+        }.onFailure {
+            scope.launch { snackbar.showSnackbar(it.message ?: "ثبت دانلود ویدیو ناموفق بود") }
+        }
+    }
+
     fun checkForUpdate(showResult: Boolean) {
         scope.launch {
             checking = true
@@ -139,6 +156,7 @@ private fun DownloaderApp() {
     }
 
     LaunchedEffect(Unit) {
+        VideoDownloadRepository.initialize(context)
         refreshDownloads()
         checkForUpdate(showResult = false)
         while (true) {
@@ -178,17 +196,26 @@ private fun DownloaderApp() {
             when (selectedTab) {
                 0 -> HomeScreen(
                     url = url, onUrlChange = { url = it },
-                    activeCount = downloads.count { it.isRunning },
-                    completedCount = downloads.count { it.isComplete },
-                    onDownload = { enqueueDownload(url); url = "" },
+                    activeCount = downloads.count { it.isRunning } + videoDownloads.count { it.isActive },
+                    completedCount = downloads.count { it.isComplete } + videoDownloads.count { it.isComplete },
+                    onDownload = { enqueueVideoDownload(url); url = "" },
                     onOpenBrowser = { selectedTab = 1 }
                 )
-                1 -> BrowserScreen { address, fileName, agent, cookie, mime ->
-                    enqueueDownload(address, fileName, agent, cookie, mime)
-                }
+                1 -> BrowserScreen(
+                    onDownload = { address, agent, cookie, referer ->
+                        enqueueVideoDownload(address, agent, cookie, referer)
+                    },
+                    onExtractPage = { page, agent, cookie ->
+                        enqueueVideoDownload(page, agent, cookie, page)
+                    }
+                )
                 2 -> DownloadsScreen(
+                    videoEntries = videoDownloads,
                     entries = downloads,
                     onRefresh = { scope.launch { refreshDownloads() } },
+                    onOpenVideo = { openVideoDownloadedFile(context, it) },
+                    onShareVideo = { shareVideoDownloadedFile(context, it) },
+                    onDeleteVideo = { VideoDownloadRepository.remove(context, it.id) },
                     onOpen = { openDownloadedFile(context, it) },
                     onShare = { shareDownloadedFile(context, it) },
                     onDelete = { pendingDelete = it }
@@ -299,7 +326,7 @@ private fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
                         value = url, onValueChange = onUrlChange, modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("https://example.com/file.zip", color = TextMuted, fontSize = 12.sp) },
+                        placeholder = { Text("لینک صفحهٔ ویدیو؛ مثل YouTube یا Aparat", color = TextMuted, fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Link, null, tint = Mint) },
                         singleLine = true, shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -322,7 +349,7 @@ private fun HomeScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "لینک مستقیم فایل را وارد کن. دانلود محتوای رمزگذاری‌شده یا محافظت‌شده تضمین‌شدنی نیست.",
+                        "لینک صفحهٔ ویدیو یا فایل ویدیویی را بده؛ موتور ویدیو را استخراج می‌کند و صفحهٔ PHP/HTML را به‌عنوان دانلود ذخیره نمی‌کند.",
                         color = TextMuted, fontSize = 11.sp
                     )
                 }
@@ -371,7 +398,10 @@ private fun StatCard(
 }
 
 @Composable
-private fun BrowserScreen(onDownload: (String, String?, String?, String?, String?) -> Unit) {
+private fun BrowserScreen(
+    onDownload: (String, String?, String?, String?) -> Unit,
+    onExtractPage: (String, String?, String?) -> Unit
+) {
     var address by rememberSaveable { mutableStateOf("https://www.google.com") }
     var currentUrl by rememberSaveable { mutableStateOf("https://www.google.com") }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -400,6 +430,15 @@ private fun BrowserScreen(onDownload: (String, String?, String?, String?, String
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = MintDim, contentColor = Mint),
                 contentPadding = PaddingValues(14.dp)
             ) { Icon(Icons.Rounded.OpenInNew, contentDescription = "باز کردن") }
+            Spacer(Modifier.width(6.dp))
+            FilledTonalButton(
+                onClick = {
+                    val page = currentUrl
+                    onExtractPage(page, webView?.settings?.userAgentString, CookieManager.getInstance().getCookie(page))
+                },
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MintDim, contentColor = Mint),
+                contentPadding = PaddingValues(14.dp)
+            ) { Icon(Icons.Rounded.Download, contentDescription = "استخراج ویدیو از این صفحه") }
         }
         Spacer(Modifier.height(8.dp))
         Text(pageTitle, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp))
@@ -425,7 +464,8 @@ private fun BrowserScreen(onDownload: (String, String?, String?, String?, String
                     setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
                         val fileName = android.webkit.URLUtil.guessFileName(url, disposition, mimeType)
                         val cookie = CookieManager.getInstance().getCookie(url)
-                        onDownload(url, fileName, userAgent, cookie, mimeType)
+                            ?: CookieManager.getInstance().getCookie(currentUrl)
+                        onDownload(url, userAgent, cookie, currentUrl)
                     })
                     loadUrl(currentUrl)
                 }
@@ -449,25 +489,31 @@ private fun normalizeWebAddress(value: String): String {
 
 @Composable
 private fun DownloadsScreen(
-    entries: List<DownloadEntry>, onRefresh: () -> Unit,
-    onOpen: (DownloadEntry) -> Unit, onShare: (DownloadEntry) -> Unit,
+    videoEntries: List<VideoDownloadItem>,
+    entries: List<DownloadEntry>,
+    onRefresh: () -> Unit,
+    onOpenVideo: (VideoDownloadItem) -> Unit,
+    onShareVideo: (VideoDownloadItem) -> Unit,
+    onDeleteVideo: (VideoDownloadItem) -> Unit,
+    onOpen: (DownloadEntry) -> Unit,
+    onShare: (DownloadEntry) -> Unit,
     onDelete: (DownloadEntry) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
-        BrandHeader("مدیریت فایل‌ها و دانلودهای دستگاه")
+        BrandHeader("ویدیوهای استخراج‌شده و دانلودهای قبلی")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
             OutlinedButton(
                 onClick = onRefresh, shape = CircleShape, contentPadding = PaddingValues(10.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Mint)
             ) { Icon(Icons.Rounded.Refresh, contentDescription = "به‌روزرسانی فهرست") }
         }
-        if (entries.isEmpty()) {
+        if (videoEntries.isEmpty() && entries.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Folder, null, tint = Mint, modifier = Modifier.size(52.dp))
+                    Icon(Icons.Rounded.VideoLibrary, null, tint = Mint, modifier = Modifier.size(52.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("هنوز دانلودی ثبت نشده", color = TextMain, fontWeight = FontWeight.SemiBold)
-                    Text("دانلودهایت اینجا نمایش داده می‌شوند.", color = TextMuted, fontSize = 12.sp)
+                    Text("هنوز ویدیویی دانلود نشده", color = TextMain, fontWeight = FontWeight.SemiBold)
+                    Text("لینک صفحهٔ ویدیو را در خانه وارد کن یا از مرورگر دکمهٔ استخراج را بزن.", color = TextMuted, fontSize = 12.sp)
                 }
             }
         } else {
@@ -476,8 +522,77 @@ private fun DownloadsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(entries, key = { it.id }) { entry ->
+                items(videoEntries, key = { "video-" + it.id }) { item ->
+                    VideoDownloadCard(item, { onOpenVideo(item) }, { onShareVideo(item) }, { onDeleteVideo(item) })
+                }
+                items(entries, key = { "direct-" + it.id }) { entry ->
                     DownloadCard(entry, { onOpen(entry) }, { onShare(entry) }, { onDelete(entry) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoDownloadCard(
+    item: VideoDownloadItem,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val statusText = when (item.status) {
+        VideoDownloadItem.QUEUED -> "در صف استخراج ویدیو"
+        VideoDownloadItem.DOWNLOADING -> if (item.progress > 0) "در حال دانلود · " + item.progress + "%" else "در حال تحلیل صفحه و دریافت ویدیو"
+        VideoDownloadItem.COMPLETED -> "ویدیو در پوشهٔ Movies/MAXWORLD DOWNLOADER ذخیره شد"
+        else -> "دانلود ناموفق"
+    }
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(MintDim),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (item.isComplete) Icons.Rounded.PlayCircleFilled else Icons.Rounded.VideoLibrary,
+                        null, tint = Mint
+                    )
+                }
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, color = TextMain, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(statusText, color = if (item.status == VideoDownloadItem.FAILED) Danger else TextMuted, fontSize = 11.sp)
+                }
+                Text(
+                    if (item.isComplete) "100%" else if (item.isActive && item.progress > 0) item.progress.toString() + "%" else "…",
+                    color = Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { if (item.isComplete) 1f else item.progress / 100f },
+                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                color = Mint, trackColor = Color(0xFF2A3942)
+            )
+            item.error?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, color = Danger, fontSize = 11.sp, lineHeight = 16.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (item.isActive && item.etaSeconds > 0) "زمان باقی‌مانده: " + item.etaSeconds + " ثانیه" else "MAXWORLD VIDEO ENGINE",
+                    color = TextMuted, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                )
+                if (item.isComplete) {
+                    TextButton(onClick = onOpen) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp)); Text("پخش")
+                    }
+                    TextButton(onClick = onShare) { Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp)) }
+                }
+                TextButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, null, tint = Danger, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -636,6 +751,31 @@ private fun InfoCard(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
             }
         }
     }
+}
+
+private fun openVideoDownloadedFile(context: Context, item: VideoDownloadItem) {
+    val rawUri = item.uri ?: return
+    val uri = Uri.parse(rawUri)
+    val mimeType = item.mimeType ?: "video/*"
+    val intent = Intent(context, MediaPreviewActivity::class.java).apply {
+        data = uri
+        putExtra(MediaPreviewActivity.EXTRA_TITLE, item.title)
+        putExtra(MediaPreviewActivity.EXTRA_MIME_TYPE, mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(intent) }
+        .onFailure { Toast.makeText(context, it.message ?: "پخش ویدیو ممکن نشد.", Toast.LENGTH_SHORT).show() }
+}
+
+private fun shareVideoDownloadedFile(context: Context, item: VideoDownloadItem) {
+    val uri = item.uri?.let(Uri::parse) ?: return
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = item.mimeType ?: "video/*"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ویدیو")) }
+        .onFailure { Toast.makeText(context, "اشتراک‌گذاری ویدیو ممکن نشد.", Toast.LENGTH_SHORT).show() }
 }
 
 private fun openDownloadedFile(context: Context, entry: DownloadEntry) {
