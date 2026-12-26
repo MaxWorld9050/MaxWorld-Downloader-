@@ -61,6 +61,8 @@ jobs:
           git clone --depth 1 https://github.com/ffmpegkit-maintained/yt-dlp-android.git "$ENGINE_DIR"
           sed -i 's/install "yt-dlp==2026.11.23"/install "yt-dlp==2026.12.12"/' "$ENGINE_DIR/library/build.gradle"
           grep -q 'install "yt-dlp==2026.12.12"' "$ENGINE_DIR/library/build.gradle"
+          sed -i 's/^[[:space:]]*signAllPublications()/    \/\/ Local Maven build does not require publishing signatures/' "$ENGINE_DIR/library/build.gradle"
+          ! grep -q 'signAllPublications()' "$ENGINE_DIR/library/build.gradle"
           chmod +x "$ENGINE_DIR/gradlew"
           cd "$ENGINE_DIR"
           ./gradlew :library:publishToMavenLocal --no-daemon -x test -PVERSION=2.0.3-maxworld
