@@ -640,8 +640,21 @@ private fun InfoCard(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
 
 private fun openDownloadedFile(context: Context, entry: DownloadEntry) {
     val uri = DownloadRepository.contentUri(context, entry.id) ?: return
+    val mimeType = entry.mimeType ?: "*/*"
+    if (mimeType.startsWith("video/") || mimeType.startsWith("audio/")) {
+        val preview = Intent(context, MediaPreviewActivity::class.java).apply {
+            data = uri
+            putExtra(MediaPreviewActivity.EXTRA_TITLE, entry.title)
+            putExtra(MediaPreviewActivity.EXTRA_MIME_TYPE, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(preview) }
+            .onFailure { Toast.makeText(context, it.message ?: "پخش رسانه ممکن نشد.", Toast.LENGTH_SHORT).show() }
+        return
+    }
+
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, entry.mimeType ?: "*/*")
+        setDataAndType(uri, mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     runCatching { context.startActivity(Intent.createChooser(intent, "باز کردن فایل با…")) }
