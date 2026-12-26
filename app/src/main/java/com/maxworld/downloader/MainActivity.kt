@@ -463,7 +463,7 @@ private fun BrowserScreen(
                     webChromeClient = WebChromeClient()
                     setDownloadListener(DownloadListener { url, userAgent, disposition, mimeType, _ ->
                         val fileName = android.webkit.URLUtil.guessFileName(url, disposition, mimeType)
-                        val cookie = CookieManager.getInstance().getCookie(url)
+                        val cookie = CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }
                             ?: CookieManager.getInstance().getCookie(currentUrl)
                         onDownload(url, userAgent, cookie, currentUrl)
                     })
