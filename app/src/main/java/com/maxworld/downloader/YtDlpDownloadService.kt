@@ -103,7 +103,7 @@ class YtDlpDownloadService : Service() {
                 .addOption("--restrict-filenames")
                 .addOption("--newline")
             job.userAgent?.takeIf { it.isNotBlank() }?.let { request.addOption("--user-agent", it) }
-            job.cookie?.takeIf { it.isNotBlank() }?.let { request.addOption("--add-header", "Cookie: " + it) }
+            writeCookiesFile(job, taskDirectory)?.let { request.addOption("--cookies", it.absolutePath) }
             job.referer?.takeIf { it.isNotBlank() }?.let { request.addOption("--add-header", "Referer: " + it) }
 
             val lastError = AtomicReference("")
@@ -142,6 +142,28 @@ class YtDlpDownloadService : Service() {
             taskDirectory.deleteRecursively()
             notifyProgress("دانلود ناموفق بود", 0, false)
         }
+    }
+
+    private fun writeCookiesFile(job: JobData, directory: File): File? {
+        val rawCookie = job.cookie?.takeIf { it.isNotBlank() } ?: return null
+        val uri = Uri.parse(job.url)
+        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+        val secure = if (uri.scheme.equals("https", true)) "TRUE" else "FALSE"
+        val rows = rawCookie.split(';').mapNotNull { part ->
+            val separator = part.indexOf('=')
+            if (separator <= 0) return@mapNotNull null
+            val name = part.substring(0, separator).trim()
+            val value = part.substring(separator + 1).trim()
+            if (name.isBlank() || value.any { it == '\\t' || it == '\\r' || it == '\\n' }) {
+                null
+            } else {
+                "$host\\tFALSE\\t/\\t$secure\\t0\\t$name\\t$value"
+            }
+        }
+        if (rows.isEmpty()) return null
+        val file = File(directory, "cookies.txt")
+        file.writeText("# Netscape HTTP Cookie File\\n" + rows.joinToString("\\n", postfix = "\\n"))
+        return file
     }
 
     private fun saveToMediaLibrary(file: File, mime: String): Triple<Uri, String, String?> {
