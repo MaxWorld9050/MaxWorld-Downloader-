@@ -48,6 +48,23 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.6.0/bin" >> "$GITHUB_PATH"
 
+      - name: Set up Python for video engine
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build latest yt-dlp Android engine from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENGINE_DIR="$RUNNER_TEMP/yt-dlp-android"
+          git clone --depth 1 https://github.com/ffmpegkit-maintained/yt-dlp-android.git "$ENGINE_DIR"
+          sed -i 's/install "yt-dlp==2026.11.23"/install "yt-dlp==2026.12.12"/' "$ENGINE_DIR/library/build.gradle"
+          grep -q 'install "yt-dlp==2026.12.12"' "$ENGINE_DIR/library/build.gradle"
+          chmod +x "$ENGINE_DIR/gradlew"
+          cd "$ENGINE_DIR"
+          ./gradlew :library:publishToMavenLocal --no-daemon -x test -PVERSION=2.0.3-maxworld
+
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }}
 
