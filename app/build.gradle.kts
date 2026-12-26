@@ -62,6 +62,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
-    implementation("com.github.ffmpegkit-maintained:yt-dlp-android:main-SNAPSHOT")
+    implementation("dev.ffmpegkit-maintained:yt-dlp-android:2.0.3-maxworld")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
