@@ -49,11 +49,11 @@ object VideoDownloadRepository {
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
                     val oldStatus = obj.optString("status", FAILED)
-                    val interrupted = oldStatus == QUEUED || oldStatus == DOWNLOADING
+                    val interrupted = oldStatus == VideoDownloadItem.QUEUED || oldStatus == VideoDownloadItem.DOWNLOADING
                     add(VideoDownloadItem(
                         id = obj.optString("id"),
                         title = obj.optString("title", "ویدیوی دانلودشده"),
-                        status = if (interrupted) FAILED else oldStatus,
+                        status = if (interrupted) VideoDownloadItem.FAILED else oldStatus,
                         progress = obj.optInt("progress").coerceIn(0, 100),
                         etaSeconds = 0L,
                         uri = obj.optString("uri").takeIf { it.isNotBlank() },
@@ -89,7 +89,7 @@ object VideoDownloadRepository {
 
     fun updateProgress(id: String, progress: Float, eta: Long, line: String?) = update(id) { item ->
         item.copy(
-            status = DOWNLOADING,
+            status = VideoDownloadItem.DOWNLOADING,
             progress = progress.toInt().coerceIn(0, 100),
             etaSeconds = eta,
             title = if (item.title == "در حال بررسی لینک و استخراج ویدیو…") {
